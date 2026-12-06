@@ -1,0 +1,68 @@
+name: Build Nothing Button APK
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Only needed if you uploaded the project as a single project.zip
+      - name: Unpack project.zip (optional)
+        run: if [ -f project.zip ]; then unzip -o project.zip; fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      # Uses your own key if the repo has the KEYSTORE_BASE64 + KEYSTORE_PASSWORD secrets.
+      # Otherwise (forks, first build) it makes a throw-away key so the build still works.
+      - name: Prepare signing key
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_SECRET_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          KS="$RUNNER_TEMP/nothingbutton.jks"
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$KS"
+            PASS="$KS_SECRET_PASS"
+          else
+            PASS="temp-key-pass"
+            keytool -genkeypair -keystore "$KS" -storepass "$PASS" -keypass "$PASS" \
+              -alias nothingbutton -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=NothingButton"
+          fi
+          echo "KS_FILE=$KS" >> "$GITHUB_ENV"
+          echo "KS_PASS=$PASS" >> "$GITHUB_ENV"
+          echo "KS_ALIAS=nothingbutton" >> "$GITHUB_ENV"
+
+      - name: Build release APK
+        run: gradle --no-daemon assembleRelease
+
+      - name: Rename APK
+        run: mv app/build/outputs/apk/release/*.apk NothingButton.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NothingButton.apk
+          path: NothingButton.apk
+
+      # Push a tag like v1.0 to publish the APK as a GitHub Release
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: NothingButton.apk

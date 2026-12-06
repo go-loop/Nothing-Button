@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Nothing Button</string>
+    <string name="a11y_description">Listens only for the physical key you assign (the Essential key) so Nothing Button can run your actions. It cannot read your screen, and it has no internet permission - nothing leaves your phone.</string>
+</resources>
