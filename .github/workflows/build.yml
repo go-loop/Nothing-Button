@@ -24,13 +24,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
-
-      # Explicit, so the build never depends on the runner image's SDK contents.
+      # The runner already ships the Android SDK, so no setup action is needed.
       - name: Install Android SDK packages
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          [ -w "$ANDROID_HOME" ] || sudo chown -R "$USER" "$ANDROID_HOME"
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-34" "build-tools;34.0.0"
 
       # AGP 8.5.2 needs Gradle 8.7. Download exactly that (no third-party action, no wrapper in the repo).
       - name: Install Gradle 8.7
