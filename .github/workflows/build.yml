@@ -11,6 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -25,9 +26,19 @@ jobs:
 
       - uses: android-actions/setup-android@v3
 
-      - uses: gradle/actions/setup-gradle@v3
-        with:
-          gradle-version: '8.7'
+      # Explicit, so the build never depends on the runner image's SDK contents.
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      # AGP 8.5.2 needs Gradle 8.7. Download exactly that (no third-party action, no wrapper in the repo).
+      - name: Install Gradle 8.7
+        run: |
+          curl -fsSL --retry 3 https://services.gradle.org/distributions/gradle-8.7-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/gradle-8.7/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/gradle-8.7/bin/gradle" --version
 
       # Uses your own key if the repo has the KEYSTORE_BASE64 + KEYSTORE_PASSWORD secrets.
       # Otherwise (forks, first build) it makes a throw-away key so the build still works.
@@ -50,15 +61,41 @@ jobs:
           echo "KS_ALIAS=nothingbutton" >> "$GITHUB_ENV"
 
       - name: Build release APK
-        run: gradle --no-daemon assembleRelease
+        run: gradle --no-daemon --stacktrace assembleRelease 2>&1 | tee build.log
 
-      - name: Rename APK
-        run: mv app/build/outputs/apk/release/*.apk NothingButton.apk
+      - name: Collect APK
+        run: |
+          APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)
+          test -n "$APK" || { echo "No APK produced"; exit 1; }
+          cp "$APK" NothingButton.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: NothingButton.apk
+          name: NothingButton-apk
           path: NothingButton.apk
+          if-no-files-found: error
+
+      # If anything above fails, show the actual compiler/Gradle errors right on the run page
+      # and keep the full log + reports downloadable.
+      - name: Show build errors
+        if: failure()
+        run: |
+          {
+            echo '### Build failed - key lines'
+            echo '```'
+            grep -E "^e: |error:|FAILURE|What went wrong|Execution failed|Could not " -A4 build.log 2>/dev/null | head -120 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: |
+            build.log
+            app/build/reports/**
+          if-no-files-found: ignore
 
       # Push a tag like v1.0 to publish the APK as a GitHub Release
       - name: Publish release
