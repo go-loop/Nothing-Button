@@ -62,6 +62,7 @@ jobs:
           echo "KS_ALIAS=nothingbutton" >> "$GITHUB_ENV"
 
       - name: Build release APK
+        shell: bash   # explicit shell enables pipefail, so a Gradle failure is not hidden by tee
         run: gradle --no-daemon --stacktrace assembleRelease 2>&1 | tee build.log
 
       - name: Collect APK
@@ -104,3 +105,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: NothingButton.apk
+          
